@@ -76,7 +76,7 @@ def shape_commands(router, bandwidth, latency, loss, queue_limit):
 
 
 def runner_command(args, sender, output, bandwidth, latency, loss):
-    cmd = ["ip", "netns", "exec", sender, "java", "-jar", str(args.jar.resolve()),
+    cmd = ["ip", "netns", "exec", sender, "java", f"-Xmx{args.sender_heap_mib}m", "-jar", str(args.jar.resolve()),
            "run", "--host", "10.203.1.2", "--port", str(args.port),
            "--input", str(args.input.resolve()), "--output", str(output),
            "--algorithms", args.algorithms, "--threads", args.threads,
@@ -99,9 +99,11 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, default=Path("results") / datetime.now(timezone.utc).strftime("netem-%Y%m%dT%H%M%SZ"))
     parser.add_argument("--bandwidths", type=lambda s: numbers(s, 0.000001), default=[10.0, 100.0, 1000.0], help="Mbps, comma-separated")
     parser.add_argument("--latencies", type=lambda s: numbers(s, 0), default=[0.0, 20.0], help="One-way delay in ms, comma-separated")
-    parser.add_argument("--losses", type=lambda s: numbers(s, 0, 100), default=[0.0, 0.1, 0.5, 1.0, 2.0, 5.0], help="Independent loss percent in each direction")
+    parser.add_argument("--losses", type=lambda s: numbers(s, 0, 100), default=[0.0, 1.0, 2.0, 5.0], help="Independent loss percent in each direction")
     parser.add_argument("--algorithms", default="none,deflate,lz4,zstd,brotli,lzma2")
-    parser.add_argument("--threads", default="1,2,4")
+    parser.add_argument("--threads", default="1,2,4,8,16,32,64")
+    parser.add_argument("--sender-heap-mib", type=positive, default=8192,
+                        help="Maximum sender JVM heap in MiB (default 8192 for parallel LZMA2)")
     parser.add_argument("--warmups", type=nonnegative, default=1)
     parser.add_argument("--repetitions", type=positive, default=5)
     parser.add_argument("--chunk-bytes", type=positive, default=1048576)
