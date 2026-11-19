@@ -14,8 +14,8 @@ class ChunkProcessorTest {
     @Test
     void everyCodecPreservesChunkOrderWithMultipleWorkers() throws IOException {
         List<byte[]> chunks = List.of(new byte[] {1, 2, 3}, new byte[0], new byte[] {4, 5});
-        for (String id : Algorithms.ids()) {
-            var codec = Algorithms.create(id);
+        for (String id : Codec.ids()) {
+            var codec = Codec.fromId(id);
             var compressed = ChunkProcessor.compress(chunks, codec, 3);
             var decoded = ChunkProcessor.decompress(compressed, codec, 3, List.of(3, 0, 2));
             assertEquals(chunks.size(), decoded.size());
@@ -46,7 +46,7 @@ class ChunkProcessorTest {
             }
 
             @Override
-            public byte[] decompress(byte[] data) { return data; }
+            public byte[] decompress(byte[] data, int maxBytes) { return data; }
         };
         var chunks = List.of(new byte[] {1}, new byte[] {2});
         var result = ChunkProcessor.compress(chunks, codec, 2);
@@ -57,24 +57,24 @@ class ChunkProcessorTest {
 
     @Test
     void parallelFailuresPropagateAsIoExceptions() {
-        var codec = Algorithms.create("deflate");
+        var codec = Codec.fromId("deflate");
         assertThrows(IOException.class, () -> ChunkProcessor.decompress(
                 List.of(new byte[] {0}, new byte[] {1}), codec, 2, List.of(1, 1)));
     }
 
     @Test
     void validatesWorkersAndSupportsNoChunks() throws IOException {
-        var codec = Algorithms.create("none");
+        var codec = Codec.fromId("none");
         assertThrows(IllegalArgumentException.class,
                 () -> ChunkProcessor.compress(List.of(), codec, 0));
         assertTrue(ChunkProcessor.compress(List.of(), codec, 4).isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> Algorithms.create("ans"),
+        assertThrows(IllegalArgumentException.class, () -> Codec.fromId("ans"),
                 "Zstd must not be silently presented as a pure ANS compressor");
     }
 
     @Test
     void enforcesEachIndividualChunkBound() throws IOException {
-        var codec = Algorithms.create("deflate");
+        var codec = Codec.fromId("deflate");
         var encoded = ChunkProcessor.compress(List.of(new byte[64], new byte[8]), codec, 2);
         var decoded = ChunkProcessor.decompress(encoded, codec, 2, List.of(64, 8));
         assertEquals(8, decoded.get(1).length);

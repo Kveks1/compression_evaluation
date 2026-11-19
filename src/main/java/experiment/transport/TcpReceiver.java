@@ -1,6 +1,6 @@
 package experiment.transport;
 
-import compression.Algorithms;
+import compression.Codec;
 import compression.ChunkProcessor;
 
 import java.io.BufferedInputStream;
@@ -17,11 +17,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * A sequential experiment receiver: each connection carries exactly one trial.
- * Codec work within a trial can use multiple workers. There is no concurrent-trial
- * interference. Intended for a controlled experiment network, not public hosting.
- */
+// Serve one trial at a time so two measurements never compete for decoder workers.
 public final class TcpReceiver implements AutoCloseable {
     private final ServerSocket listener;
     private final int timeoutMillis;
@@ -112,7 +108,7 @@ public final class TcpReceiver implements AutoCloseable {
             output.writeByte(Protocol.RECEIVED);
             output.flush();
 
-            var codec = Algorithms.create(algorithm);
+            var codec = Codec.fromId(algorithm);
             long start = System.nanoTime();
             boolean rawTransfer = algorithm.equals("none");
             List<byte[]> decodedChunks = rawTransfer ? encodedChunks

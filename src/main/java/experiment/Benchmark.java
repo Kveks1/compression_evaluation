@@ -48,7 +48,6 @@ final class Benchmark {
         metadata.setProperty("status", "running");
         List<Case> cases = new ArrayList<>();
         for (String algorithm : algorithms) {
-            Algorithms.create(algorithm); // Fail on missing native libraries before collecting measurements.
             for (int threads : workers) cases.add(new Case(algorithm, threads));
         }
         int recorded = 0;
@@ -67,22 +66,21 @@ final class Benchmark {
                 byte[] hash = sha256(raw);
                 List<byte[]> chunks = split(raw, chunkBytes);
                 List<Integer> sizes = chunks.stream().map(c -> c.length).toList();
-                // Fixed boundaries for every worker count isolate parallelism from dictionary size.
+                // Keep the chunk boundaries fixed so extra workers get the same compression history.
                 for (int iteration = -warmups; iteration < repetitions; iteration++) {
                     List<Case> order = new ArrayList<>(cases);
                     Collections.shuffle(order, random);
                     for (Case item : order) {
-                        CompressionAlgorithm codec = Algorithms.create(item.algorithm());
-                        long started = System.nanoTime();
+                        Codec codec = Codec.fromId(item.algorithm());
                         boolean rawTransfer = item.algorithm().equals("none");
+                        // The raw control sends the existing chunks and incurs no codec time on either node.
+                        long started = System.nanoTime();
                         List<byte[]> encoded = rawTransfer ? chunks : ChunkProcessor.compress(chunks, codec, item.threads());
                         long compressionNs = rawTransfer ? 0 : System.nanoTime() - started;
                         TransferResult transfer = TransferClient.send(host, port, timeout, item.algorithm(),
                                 item.threads(), encoded, sizes, hash);
                         long endToEndNs = System.nanoTime() - started;
                         long compressedBytes = encoded.stream().mapToLong(c -> c.length).sum();
-                        if (transfer.originalBytes() != raw.length || !transfer.sha256().equals(HexFormat.of().formatHex(hash)))
-                            throw new IOException("Receiver integrity result does not match input: " + file);
                         if (iteration >= 0) {
                             long phaseTotal = compressionNs + transfer.transferNanos() + transfer.decompressionNanos();
                             csv.write(List.of(1, runId, Instant.now(), options.command, network, bandwidth, latency, loss,
@@ -93,9 +91,6 @@ final class Benchmark {
                                     rate(compressedBytes, transfer.transferNanos()), rate(raw.length, transfer.transferNanos()),
                                     rate(raw.length, endToEndNs), transfer.sha256(), true));
                             recorded++;
-                            System.out.printf(Locale.ROOT, "%s %-7s workers=%d repeat=%d ratio=%s e2e=%.3f ms verified%n",
-                                    file.getFileName(), item.algorithm(), item.threads(), iteration + 1,
-                                    ratio(raw.length, compressedBytes), endToEndNs / 1e6);
                         }
                     }
                 }
@@ -168,7 +163,7 @@ final class Benchmark {
         p.setProperty("threads", workers.toString());
         p.setProperty("codec.versions", "lz4-java=1.12.0;brotli4j=1.24.0;xz=1.12;zstd-jni=1.5.7-19;deflate=JDK");
         for (String idAlgorithm : algorithms)
-            p.setProperty("codec." + idAlgorithm, Algorithms.create(idAlgorithm).configuration());
+            p.setProperty("codec." + idAlgorithm, Codec.fromId(idAlgorithm).configuration());
         p.setProperty("network.parameters", "labels only; external network shaping required; zero bandwidth means unspecified/unlimited");
         p.setProperty("timing", "nanoTime; transfer includes payload ACK RTT; end-to-end includes connection and receiver validation; excludes input IO/chunking/sender hashing");
         return p;

@@ -71,6 +71,8 @@ public final class TransferClient {
                     output.write(encoded);
                 }
                 output.flush();
+                // A local flush can finish while TCP still has queued data. Waiting for RECEIVED
+                // includes the return trip of a short acknowledgement but uses one clock.
                 Protocol.expectStatus(input, Protocol.RECEIVED);
                 long transferNanos = System.nanoTime() - start;
                 Protocol.expectStatus(input, Protocol.VERIFIED);

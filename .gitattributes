@@ -1,0 +1,5 @@
+# The benchmark depends on the exact bytes of each file.
+data/silesia/* -text
+# Git stores these two texts with LF. The published corpus has CRLF.
+data/silesia/dickens text eol=crlf
+data/silesia/webster text eol=crlf

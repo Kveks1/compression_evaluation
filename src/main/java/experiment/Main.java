@@ -62,14 +62,14 @@ public final class Main {
                   --threads 1,2,4             Worker counts, fixed chunks at every count
                   --chunk-bytes 1048576        Smoke default: 16384
                   --warmups 1 --repetitions 5  Per file/codec/worker configuration
-                  --seed 2026                 Reproducible shuffled trial order
+                  --seed 42                   Reproducible shuffled trial order
                   --max-bytes 0               0 = whole file; positive = prefix, marked sampled
                   --timeout-ms 300000          Network operation deadline
 
                 External run labels (these DO NOT shape the network):
                   --network-label NAME --bandwidth-mbps 0 --latency-ms 0 --loss-percent 0
                 Use scripts/run_network_matrix.py on Linux for actual tc/netem conditions.
-                Zstd is an ANS-based complete codec, not a standalone ANS implementation.
+                The experiment uses Zstandard (zstd) in place of the draft's ANS entry.
                 All measurements require exact SHA-256 reconstruction at the receiver.
                 """);
     }

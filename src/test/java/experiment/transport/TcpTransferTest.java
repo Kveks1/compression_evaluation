@@ -1,6 +1,6 @@
 package experiment.transport;
 
-import compression.Algorithms;
+import compression.Codec;
 import compression.ChunkProcessor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +51,7 @@ class TcpTransferTest {
         byte[] raw = "TCP compression experiment.\n".repeat(900).getBytes(StandardCharsets.UTF_8);
         List<byte[]> chunks = List.of(Arrays.copyOfRange(raw, 0, 4000),
                 Arrays.copyOfRange(raw, 4000, 16000), Arrays.copyOfRange(raw, 16000, raw.length));
-        var codec = Algorithms.create(algorithm);
+        var codec = Codec.fromId(algorithm);
         List<byte[]> encoded = ChunkProcessor.compress(chunks, codec, 3);
         byte[] digest = Protocol.digest().digest(raw);
         TransferResult result = TransferClient.send("127.0.0.1", receiver.port(), 10_000,
@@ -72,7 +72,7 @@ class TcpTransferTest {
     void acceptsEmptyFile(String algorithm) throws Exception {
         byte[] empty = new byte[0];
         TransferResult result = TransferClient.send("127.0.0.1", receiver.port(), 10_000,
-                algorithm, 1, List.of(Algorithms.create(algorithm).compress(empty)),
+                algorithm, 1, List.of(Codec.fromId(algorithm).compress(empty)),
                 List.of(0), Protocol.digest().digest(empty));
         assertEquals(0, result.originalBytes());
     }
@@ -97,7 +97,7 @@ class TcpTransferTest {
     @Test
     void decodedDataCannotExceedDeclaredLength() throws Exception {
         byte[] raw = new byte[50_000];
-        byte[] encoded = Algorithms.create("deflate").compress(raw);
+        byte[] encoded = Codec.fromId("deflate").compress(raw);
         assertThrows(IOException.class, () -> TransferClient.send("127.0.0.1", receiver.port(),
                 10_000, "deflate", 1, List.of(encoded), List.of(1), Protocol.digest().digest(raw)));
     }

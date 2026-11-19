@@ -1,6 +1,6 @@
 package experiment.transport;
 
-import compression.Algorithms;
+import compression.Codec;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -31,7 +31,7 @@ final class Protocol {
     }
 
     static byte[] algorithmBytes(String algorithm) throws IOException {
-        require(algorithm != null && Algorithms.ids().contains(algorithm),
+        require(algorithm != null && Codec.ids().contains(algorithm),
                 "Unknown algorithm: " + algorithm);
         return algorithm.getBytes(StandardCharsets.US_ASCII);
     }

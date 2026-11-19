@@ -1,58 +1,32 @@
 # Compression network experiment
 
-Compare Deflate, LZ4, Zstandard, Brotli, and LZMA2 against an uncompressed baseline over real TCP. Every transfer is verified with SHA-256 and recorded for later analysis.
+When does compression save enough TCP transfer time to pay for encoding and decoding? Does using more workers change the result? The experiment sends the same Silesia files raw and with Deflate, LZ4, Zstandard, Brotli, and LZMA2. Zstandard replaces standalone ANS in the conference draft.
 
-## Build and run
+## Build and check the pipeline
 
-Requires JDK 21+, Maven 3.8+, and Python 3.10+ for the scripts. Run commands from the repository root. In IntelliJ, select an installed JDK 21+ and reload Maven.
+From the repository root, use JDK 21+, Maven 3.8+, and Python 3.10+. Build the JAR on the operating system where it will run so the bundled Brotli library matches. Windows may require the Microsoft Visual C++ runtime.
 
 ```sh
 mvn clean verify
 java -jar target/experiment.jar smoke --output results/smoke.csv
-```
-
-`smoke` checks all six modes with 1 and 2 workers on the first 64 KiB of one file. For a full local experiment, use `local`; for available options, use `help`. Loopback runs check functionality and local performance; controlled network measurements require separate hosts or the Linux network script.
-
-For separate hosts, start the receiver, then run the sender:
-
-```sh
-java -Xmx2g -jar target/experiment.jar receive --bind 192.168.10.2 --port 9000
-java -Xmx2g -jar target/experiment.jar run --host 192.168.10.2 --output results/experiment.csv
-```
-
-The sender defaults to all files in `data/silesia/`, all six modes, 1/2/4 workers, 1 MiB chunks, one warmup and five measured repetitions. Use `--input PATH` for another file or directory, or `--files xml,dickens` to select files. Output paths must be new; choose a different filename for each run.
-
-The JAR includes codec dependencies; the corpus stays external. Build on the operating system where the JAR will run so Brotli's native library matches. Windows may require the Microsoft Visual C++ runtime.
-
-## Results and analysis
-
-Every run writes:
-
-- A CSV with one row per measured trial: timings, sizes, compression ratio, throughput, file hash, algorithm settings, workers, chunks, repetition, and network labels.
-- A `.csv.metadata.properties` sidecar recording the environment, options, and completion status. Completed rows remain available if a run fails.
-
-```sh
 python scripts/analyze_results.py results/smoke.csv --output-dir results/smoke-analysis
 ```
 
-The analyzer produces `summary.csv`, `comparisons.csv`, `thread_comparisons.csv`, and `observations.md`. Raw and summary CSVs can be imported into Excel, pandas, or plotting tools. The smoke run has one repetition, so it cannot estimate uncertainty; use repeated experiment runs for that.
+The smoke run sends the first 64 KiB of one file over loopback, using all six modes with one and two workers. Expect 12 verified measurements. Its single repetition checks the pipeline. Estimating uncertainty requires repeated measurements. Choose a fresh output filename for each run.
 
-Keep raw CSVs and their metadata together. `results/` is excluded from Git; back up valuable runs separately. Network labels alone do not change bandwidth, latency, or loss. See [methodology](docs/methodology.md) for controlled Linux campaigns, metric definitions, and interpretation.
+## Run the controlled study
 
-## Layout and cleanup
+On Linux with iproute2 and ethtool installed, build the JAR as above. The matrix runner creates network namespaces and applies bandwidth, delay, and loss in both directions. Start with the smaller pilot in the [experimental protocol](docs/methodology.md) or run the default grid over all 12 complete files:
 
-```text
-src/main/java/    Compression, benchmark runner, and TCP transport
-src/test/java/    Java tests
-scripts/         Network campaigns, CSV analysis, and Python tests
-data/silesia/    Benchmark corpus
-docs/            Methodology, validation notes, and research draft
-results/         Raw measurements and analysis (local)
-target/          Rebuildable Maven output (local)
+```sh
+sudo python3 scripts/run_network_matrix.py --output-dir results/netem-study
+python3 scripts/analyze_results.py results/netem-study/*.csv --output-dir results/netem-study-analysis
 ```
 
-`experiment.Main` is the only entry point. Maven recreates `target/` during builds; its classes, reports, and intermediate JARs are build files. After using the executable, `mvn clean` removes them, including the JAR, while keeping `results/` and `data/`. Rebuild with `mvn clean verify` when needed.
+Each condition uses fixed 1 MiB chunks, worker counts of 1, 2, and 4, one warmup and five measured repetitions. Keep the CSVs with the run metadata and network counters. Back up measurements you want to keep because Git ignores `results/`.
 
-Python tests: `python -B -m unittest discover -s scripts/tests -v`.
+The analyzer produces `summary.csv` with phase timings, ratio, and throughput, `comparisons.csv` with matched raw TCP baselines, and `thread_comparisons.csv` with one-worker baselines. The default timing measure adds compression, transfer, and decompression. `observations.md` summarizes the outcomes at the sampled loss levels.
 
-See [validation](docs/validation.md) for recorded checks and [the research draft](docs/Student_Conference.pdf) for the proposed study.
+Use `local` to run the full benchmark on loopback, or `receive` and `run` on separate hosts. For the latter, configure network conditions externally. Run `java -jar target/experiment.jar help` for flags and defaults.
+
+See the [experimental protocol](docs/methodology.md) for metric definitions and interpretation, [validation](docs/validation.md) for previous checks, and the [research draft](docs/Student_Conference.pdf) for the proposed study.

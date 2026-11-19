@@ -13,14 +13,13 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CompressionAlgorithmTest {
-    static Stream<CompressionAlgorithm> algorithms() {
-        return Stream.of(new DeflateCompressor(), new Lz4Compressor(), new Lzma2Compressor(),
-                new BrotliCompressor(), new ZstdCompressor());
+    static Stream<Codec> algorithms() {
+        return Codec.ids().stream().filter(id -> !id.equals("none")).map(Codec::fromId);
     }
 
     @ParameterizedTest(name = "{0}: independent blocks round-trip")
     @MethodSource("algorithms")
-    void roundTripsEmptyTinyRepeatedAndRandomBlocks(CompressionAlgorithm algorithm) throws IOException {
+    void roundTripsEmptyTinyRepeatedAndRandomBlocks(Codec algorithm) throws IOException {
         byte[] random = new byte[16_387];
         new Random(42).nextBytes(random);
         byte[] repeated = "The quick brown fox jumps over the lazy dog.\n".repeat(400)
@@ -30,34 +29,31 @@ class CompressionAlgorithmTest {
             byte[] encoded = algorithm.compress(input);
             assertTrue(encoded.length > 0, algorithm.name() + " must emit a complete stream");
             assertArrayEquals(original, input, "Compression must not mutate its input");
-            assertArrayEquals(input, algorithm.decompress(encoded), algorithm.name());
-            // A different instance must decode the stream without hidden encoder state.
-            CompressionAlgorithm decoder = algorithms().filter(a -> a.name().equals(algorithm.name()))
-                    .findFirst().orElseThrow();
-            assertArrayEquals(input, decoder.decompress(encoded), algorithm.name());
+            assertArrayEquals(input, algorithm.decompress(encoded, input.length), algorithm.name());
+
         }
     }
 
     @ParameterizedTest
     @MethodSource("algorithms")
-    void truncatedStreamsAreRejected(CompressionAlgorithm algorithm) throws IOException {
+    void truncatedStreamsAreRejected(Codec algorithm) throws IOException {
         byte[] input = new byte[8193];
         new Random(123).nextBytes(input);
         byte[] encoded = algorithm.compress(input);
         byte[] truncated = Arrays.copyOf(encoded, encoded.length - 1);
-        assertThrows(IOException.class, () -> algorithm.decompress(truncated), algorithm.name());
+        assertThrows(IOException.class, () -> algorithm.decompress(truncated, input.length), algorithm.name());
     }
 
     @ParameterizedTest
     @MethodSource("algorithms")
-    void invalidStreamsAreRejected(CompressionAlgorithm algorithm) {
+    void invalidStreamsAreRejected(Codec algorithm) {
         byte[] invalid = {(byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff};
-        assertThrows(IOException.class, () -> algorithm.decompress(invalid), algorithm.name());
+        assertThrows(IOException.class, () -> algorithm.decompress(invalid, 8193), algorithm.name());
     }
 
     @ParameterizedTest
     @MethodSource("algorithms")
-    void boundedDecodeAllowsExactSizeAndRejectsOverflow(CompressionAlgorithm algorithm) throws IOException {
+    void boundedDecodeAllowsExactSizeAndRejectsOverflow(Codec algorithm) throws IOException {
         byte[] input = new byte[8193];
         Arrays.fill(input, (byte) 5);
         byte[] encoded = algorithm.compress(input);
@@ -71,27 +67,16 @@ class CompressionAlgorithmTest {
     void lz4FinishesMultipleInternalBlocks() throws IOException {
         byte[] input = new byte[4 * 1024 * 1024 + 17];
         new Random(7).nextBytes(input);
-        CompressionAlgorithm algorithm = new Lz4Compressor();
-        assertArrayEquals(input, algorithm.decompress(algorithm.compress(input)));
+        Codec algorithm = Codec.LZ4;
+        assertArrayEquals(input, algorithm.decompress(algorithm.compress(input), input.length));
     }
 
     @Test
-    void explicitCompressionSettingsRoundTrip() throws IOException {
-        byte[] input = "configurable compression settings".repeat(10).getBytes(StandardCharsets.UTF_8);
-        for (CompressionAlgorithm algorithm : new CompressionAlgorithm[] {
-                new DeflateCompressor(0), new DeflateCompressor(9), new BrotliCompressor(0),
-                new Lzma2Compressor(0), new ZstdCompressor(1)}) {
-            assertArrayEquals(input, algorithm.decompress(algorithm.compress(input)));
-            assertNotEquals("default", algorithm.configuration());
-        }
-    }
-
-    @Test
-    void invalidSettingsFailBeforeBenchmarking() {
-        assertThrows(IllegalArgumentException.class, () -> new DeflateCompressor(-1));
-        assertThrows(IllegalArgumentException.class, () -> new DeflateCompressor(10));
-        assertThrows(IllegalArgumentException.class, () -> new BrotliCompressor(12));
-        assertThrows(IllegalArgumentException.class, () -> new Lzma2Compressor(10));
-        assertThrows(IllegalArgumentException.class, () -> new ZstdCompressor(23));
+    void recordsStudyConfigurationsInReproducibleOrder() {
+        assertEquals(java.util.List.of("none", "deflate", "lz4", "zstd", "brotli", "lzma2"), Codec.ids());
+        assertEquals(java.util.List.of("raw", "level=6;format=zlib", "mode=fast;format=lz4-frame;blockBytes=4194304",
+                "level=3;format=zstd-frame", "quality=11;windowBits=22;mode=generic",
+                "preset=6;dictionaryBytes=8388608;format=raw-lzma2"),
+                Codec.ids().stream().map(Codec::fromId).map(Codec::configuration).toList());
     }
 }

@@ -1,10 +1,9 @@
 package experiment;
 
-import compression.Algorithms;
+import compression.Codec;
 import java.nio.file.Path;
 import java.util.*;
 
-/** Strict command-line parsing: misspelled experiment parameters must not be ignored. */
 final class Options {
     private final Map<String, String> values = new LinkedHashMap<>();
     final String command;
@@ -13,15 +12,17 @@ final class Options {
 
     Options(String[] args) {
         command = args.length == 0 ? "help" : args[0];
-        if (!Set.of("help", "--help", "receive", "run", "local", "smoke").contains(command))
-            throw new IllegalArgumentException("Unknown command: " + command);
-        Set<String> allowed = new HashSet<>();
-        if (command.equals("receive")) allowed.addAll(Set.of("bind", "port", "timeout-ms"));
-        else if (Set.of("run", "local", "smoke").contains(command)) {
-            allowed.addAll(COMMON);
-            if (command.equals("run")) allowed.addAll(Set.of("host", "port", "network-label",
-                    "bandwidth-mbps", "latency-ms", "loss-percent"));
-        }
+        Set<String> allowed = switch (command) {
+            case "help", "--help" -> Set.of();
+            case "receive" -> Set.of("bind", "port", "timeout-ms");
+            case "local", "smoke" -> COMMON;
+            case "run" -> {
+                var keys = new HashSet<>(COMMON);
+                keys.addAll(Set.of("host", "port", "network-label", "bandwidth-mbps", "latency-ms", "loss-percent"));
+                yield keys;
+            }
+            default -> throw new IllegalArgumentException("Unknown command: " + command);
+        };
         for (int i = 1; i < args.length; i += 2) {
             if (!args[i].startsWith("--") || i + 1 >= args.length)
                 throw new IllegalArgumentException("Expected --option value, got: " + args[i]);
@@ -63,9 +64,9 @@ final class Options {
         return result;
     }
     List<String> algorithms() {
-        List<String> result = list("algorithms", String.join(",", Algorithms.ids()));
-        for (String id : result) if (!Algorithms.ids().contains(id))
-            throw new IllegalArgumentException("Unknown algorithm: " + id + "; choose " + Algorithms.ids());
+        List<String> result = list("algorithms", String.join(",", Codec.ids()));
+        for (String id : result) if (!Codec.ids().contains(id))
+            throw new IllegalArgumentException("Unknown algorithm: " + id + "; choose " + Codec.ids());
         return result;
     }
     List<Integer> threads() {
