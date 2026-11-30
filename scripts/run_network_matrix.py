@@ -128,8 +128,10 @@ def main(argv=None):
                 parser.error(f"Missing required executable: {executable}")
         if not args.jar.is_file() or not args.input.exists():
             parser.error("Build the jar and provide an existing input path first")
-        if args.output_dir.exists():
-            parser.error("--output-dir must not already exist (raw results are never overwritten)")
+        try:
+            args.output_dir.mkdir(parents=True)
+        except FileExistsError:
+            parser.error("Choose a fresh --output-dir for this run")
     tag = "dryrun" if args.dry_run else f"{os.getpid()}-{os.urandom(3).hex()}"
     sender, router, receiver = (f"compression-{tag}-{role}" for role in ("s", "n", "r"))
     output_dir = args.output_dir.resolve()
@@ -140,45 +142,26 @@ def main(argv=None):
     created = []
     receiver_process = None
     receiver_log = None
-    command_log = []
     completed_conditions = 0
 
     def execute(command, capture=False):
-        print(shlex.join(command), flush=True)
-        command_log.append(command)
-        if not args.dry_run:
-            process = subprocess.Popen(command, text=True,
-                                       stdout=subprocess.PIPE if capture else None,
-                                       stderr=subprocess.PIPE if capture else None)
-            try:
-                stdout, stderr = process.communicate()
-            except BaseException:
-                process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-                raise
-            result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
-            result.check_returncode()
-            return result
-        return None
+        if args.dry_run:
+            print(shlex.join(command))
+            return
+        return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE if capture else None)
 
     def interrupt(signum, frame):
         raise KeyboardInterrupt
 
     previous_term = signal.signal(signal.SIGTERM, interrupt)
     try:
-        if not args.dry_run:
-            output_dir.mkdir(parents=True)
         for command in topology_commands(sender, router, receiver):
             execute(command)
             if command[:3] == ["ip", "netns", "add"]:
                 created.append(command[3])
-        print(shlex.join(receiver_cmd) + " > receiver.log 2>&1 &", flush=True)
-        command_log.append(receiver_cmd)
-        if not args.dry_run:
+        if args.dry_run:
+            print(shlex.join(receiver_cmd) + " > receiver.log 2>&1 &")
+        else:
             receiver_log = (output_dir / "receiver.log").open("w", encoding="utf-8")
             receiver_process = subprocess.Popen(receiver_cmd, stdout=receiver_log, stderr=subprocess.STDOUT)
             deadline = time.monotonic() + 15
@@ -194,6 +177,7 @@ def main(argv=None):
                     raise RuntimeError("Receiver did not start within 15 seconds")
                 time.sleep(0.1)
         for index, (bandwidth, latency, loss) in enumerate(matrices):
+            print(f"[{index + 1}/{len(matrices)}] {bandwidth:g} Mbps, {latency:g} ms, {loss:g}% loss", flush=True)
             for command in shape_commands(router, bandwidth, latency, loss, args.queue_limit):
                 execute(command)
             stem = f"{index:03d}-bw{bandwidth:g}-delay{latency:g}-loss{loss:g}"
@@ -221,17 +205,14 @@ def main(argv=None):
             receiver_log.close()
         for namespace in reversed(created):
             command = ["ip", "netns", "delete", namespace]
-            print(shlex.join(command), flush=True)
-            command_log.append(command)
-            if not args.dry_run:
+            if args.dry_run:
+                print(shlex.join(command))
+            else:
                 subprocess.run(command, check=False)
-        if not args.dry_run and output_dir.exists():
-            metadata = {"created_utc": datetime.now(timezone.utc).isoformat(),
-                        "completed_conditions": completed_conditions, "planned_conditions": len(matrices),
-                        "platform": platform.platform(), "arguments": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
-                        "commands": command_log,
-                        "note": "Targets apply independently in both directions. Delay is one way. Seed controls Java ordering only; netem loss is stochastic."}
-            (output_dir / "matrix.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        if not args.dry_run:
+            metadata = {"completed_conditions": completed_conditions, "planned_conditions": len(matrices),
+                        "arguments": vars(args)}
+            (output_dir / "matrix.json").write_text(json.dumps(metadata, indent=2, default=str), encoding="utf-8")
         signal.signal(signal.SIGTERM, previous_term)
     print(f"{'Planned' if args.dry_run else 'Completed'} {len(matrices)} network conditions.")
     return 0

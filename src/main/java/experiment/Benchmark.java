@@ -4,7 +4,6 @@ import compression.*;
 import experiment.transport.TransferClient;
 import experiment.transport.TransferResult;
 import java.io.*;
-import java.lang.management.ManagementFactory;
 import java.nio.file.*;
 import java.security.*;
 import java.time.Instant;
@@ -37,22 +36,23 @@ final class Benchmark {
         Path metadataPath = Path.of(output + ".metadata.properties");
         if (Files.exists(output) || Files.exists(metadataPath))
             throw new IOException("Output already exists; choose a new --output path: " + output);
-        Properties metadata = metadata(host, port, runId, seed, chunkBytes, warmups, repetitions, algorithms, workers);
+        // The trial CSV already has the file, codec, worker and network settings.
+        Properties metadata = new Properties();
+        metadata.setProperty("run.id", runId);
         metadata.setProperty("input", input.toString());
-        metadata.setProperty("files", files.toString());
-        metadata.setProperty("max.bytes", Integer.toString(maxBytes));
-        metadata.setProperty("network.label", network);
-        metadata.setProperty("network.bandwidth.mbps", Double.toString(bandwidth));
-        metadata.setProperty("network.latency.ms", Double.toString(latency));
-        metadata.setProperty("network.loss.percent", Double.toString(loss));
+        metadata.setProperty("warmups.per.case", Integer.toString(warmups));
+        metadata.setProperty("repetitions.per.case", Integer.toString(repetitions));
+        metadata.setProperty("java.version", System.getProperty("java.version"));
         metadata.setProperty("status", "running");
         List<Case> cases = new ArrayList<>();
         for (String algorithm : algorithms) {
             for (int threads : workers) cases.add(new Case(algorithm, threads));
         }
         int recorded = 0;
+        boolean createdMetadata = false;
         try (CsvResults csv = new CsvResults(output)) {
             saveMetadata(metadataPath, metadata, true);
+            createdMetadata = true;
             Random random = new Random(seed);
             for (Path file : files) {
                 long fileBytes = Files.size(file);
@@ -102,8 +102,7 @@ final class Benchmark {
             throw e;
         } finally {
             metadata.setProperty("recorded.rows", Integer.toString(recorded));
-            metadata.setProperty("finished.utc", Instant.now().toString());
-            if (Files.exists(metadataPath)) saveMetadata(metadataPath, metadata, false);
+            if (createdMetadata) saveMetadata(metadataPath, metadata, false);
         }
         System.out.println("Saved " + recorded + " verified measurements to " + output);
     }
@@ -142,35 +141,9 @@ final class Benchmark {
         return original == 0 || compressed == 0 ? "" : Double.toString((double) original / compressed);
     }
     private static double rate(long bytes, long ns) { return ns <= 0 ? 0 : bytes * 8.0e9 / ns; }
-    private Properties metadata(String host, int port, String id, long seed, int chunk, int warmups,
-                                int repetitions, List<String> algorithms, List<Integer> workers) {
-        Properties p = new Properties();
-        p.setProperty("schema.version", "1");
-        p.setProperty("run.id", id);
-        p.setProperty("started.utc", Instant.now().toString());
-        p.setProperty("mode", options.command);
-        p.setProperty("receiver", host + ":" + port);
-        for (String key : List.of("java.version", "java.vm.name", "java.vendor", "os.name", "os.version", "os.arch"))
-            p.setProperty(key, System.getProperty(key, "unknown"));
-        p.setProperty("available.processors", Integer.toString(Runtime.getRuntime().availableProcessors()));
-        p.setProperty("max.heap.bytes", Long.toString(Runtime.getRuntime().maxMemory()));
-        p.setProperty("jvm.arguments", ManagementFactory.getRuntimeMXBean().getInputArguments().toString());
-        p.setProperty("seed", Long.toString(seed));
-        p.setProperty("chunk.bytes", Integer.toString(chunk));
-        p.setProperty("warmups.per.case", Integer.toString(warmups));
-        p.setProperty("repetitions.per.case", Integer.toString(repetitions));
-        p.setProperty("algorithms", algorithms.toString());
-        p.setProperty("threads", workers.toString());
-        p.setProperty("codec.versions", "lz4-java=1.12.0;brotli4j=1.24.0;xz=1.12;zstd-jni=1.5.7-19;deflate=JDK");
-        for (String idAlgorithm : algorithms)
-            p.setProperty("codec." + idAlgorithm, Codec.fromId(idAlgorithm).configuration());
-        p.setProperty("network.parameters", "labels only; external network shaping required; zero bandwidth means unspecified/unlimited");
-        p.setProperty("timing", "nanoTime; transfer includes payload ACK RTT; end-to-end includes connection and receiver validation; excludes input IO/chunking/sender hashing");
-        return p;
-    }
     private static void saveMetadata(Path file, Properties metadata, boolean create) throws IOException {
         try (Writer writer = Files.newBufferedWriter(file, create ? StandardOpenOption.CREATE_NEW : StandardOpenOption.TRUNCATE_EXISTING)) {
-            metadata.store(writer, "Compression experiment provenance; partial rows remain usable if status=failed");
+            metadata.store(writer, "Run notes");
         }
     }
 }

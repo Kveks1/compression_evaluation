@@ -1,7 +1,6 @@
 package experiment;
 
 import experiment.transport.TcpReceiver;
-import java.io.IOException;
 import java.util.concurrent.*;
 
 public final class Main {
@@ -18,19 +17,11 @@ public final class Main {
         if (options.command.equals("help") || options.command.equals("--help")) { help(); return; }
         int timeout = options.integer("timeout-ms", 300000, 1, Integer.MAX_VALUE);
         if (options.command.equals("receive")) {
-            try (TcpReceiver receiver = new TcpReceiver(options.get("bind", "127.0.0.1"),
+            String bind = options.get("bind", "127.0.0.1");
+            try (TcpReceiver receiver = new TcpReceiver(bind,
                     options.integer("port", 9000, 1, 65535), timeout)) {
-                Thread shutdown = new Thread(() -> { try { receiver.close(); } catch (IOException ignored) { } });
-                Runtime.getRuntime().addShutdownHook(shutdown);
-                try {
-                    System.out.println("Receiver listening on " + options.get("bind", "127.0.0.1") + ":" + receiver.port());
-                    receiver.serve();
-                } finally {
-                    try { Runtime.getRuntime().removeShutdownHook(shutdown); }
-                    catch (IllegalStateException ignored) {
-                        // SIGTERM/Ctrl+C already started shutdown and invoked this hook.
-                    }
-                }
+                System.out.println("Listening on " + bind + ":" + receiver.port());
+                receiver.serve();
             }
         } else if (options.command.equals("run")) {
             new Benchmark(options).run(options.get("host", "127.0.0.1"), options.integer("port", 9000, 1, 65535));
@@ -46,31 +37,21 @@ public final class Main {
     }
     private static void help() {
         System.out.println("""
-                Compression transfer experiment (Java 21+)
                 java -jar target/experiment.jar <command> [--option value ...]
 
-                smoke    Real TCP loopback check, first 64 KiB of first file; 1 repeat, no warmups
-                local    Real TCP loopback experiment (shared JVM/CPU; no network shaping)
-                receive  Start receiver; --bind 127.0.0.1 --port 9000 --timeout-ms 300000
-                run      Send to receiver; --host 127.0.0.1 --port 9000
+                smoke    Send the first 64 KiB over loopback once per setup
+                local    Run the corpus over loopback
+                receive  Listen for a sender (--bind 127.0.0.1 --port 9000)
+                run      Send to a receiver (--host 127.0.0.1 --port 9000)
 
-                Sender options:
-                  --input data/silesia         File or directory (direct children only)
-                  --files xml,dickens          Optional exact filenames
-                  --output results/NAME.csv   New CSV path; existing files are never overwritten
+                Example sender settings
+                  --input data/silesia --files xml,dickens --output results/trial.csv
                   --algorithms none,deflate,lz4,zstd,brotli,lzma2
-                  --threads 1,2,4             Worker counts, fixed chunks at every count
-                  --chunk-bytes 1048576        Smoke default: 16384
-                  --warmups 1 --repetitions 5  Per file/codec/worker configuration
-                  --seed 42                   Reproducible shuffled trial order
-                  --max-bytes 0               0 = whole file; positive = prefix, marked sampled
-                  --timeout-ms 300000          Network operation deadline
+                  --threads 1,2,4 --chunk-bytes 1048576 --warmups 1 --repetitions 5
+                  --seed 42 --max-bytes 0 --timeout-ms 300000
 
-                External run labels (these DO NOT shape the network):
+                Network labels for run (set the link conditions separately)
                   --network-label NAME --bandwidth-mbps 0 --latency-ms 0 --loss-percent 0
-                Use scripts/run_network_matrix.py on Linux for actual tc/netem conditions.
-                The experiment uses Zstandard (zstd) in place of the draft's ANS entry.
-                All measurements require exact SHA-256 reconstruction at the receiver.
                 """);
     }
 }
