@@ -27,6 +27,6 @@ sudo python3 scripts/run_network_matrix.py --files dickens --algorithms none,lz4
 python scripts/analyze_results.py
 ```
 
-This reads trial CSVs under `results/`, including subfolders, and writes `results/analysis/summary.csv`. Each row gives the repetition count and mean time in nanoseconds for one setup. The default time is compression + transfer + decompression. Use `--metric end_to_end_ns` for elapsed time at the sender. To look at a single run, pass its CSV paths and a separate `--output-dir`.
+This reads trial CSVs under `results/`, including subfolders, and writes `results/analysis/summary.csv`. Each row gives the repetition count and mean time in nanoseconds for one setup. Size columns report the full source file size (`file_bytes`), the input size used in the trial (`original_bytes`), and the average compressed size across repetitions (`mean_compressed_bytes`). The default time is compression + transfer + decompression. Use `--metric end_to_end_ns` for elapsed time at the sender. To look at a single run, pass its CSV paths and a separate `--output-dir`.
 
 The raw CSVs contain the individual phase timings and byte counts. Git ignores `results/`, including the saved netem runs.

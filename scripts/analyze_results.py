@@ -12,7 +12,7 @@ RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 # Include the input and codec settings so only repetitions of the same trial are averaged.
 SETUP = (
     "file", "bandwidth_mbps", "latency_ms", "loss_percent", "threads", "algorithm",
-    "configuration", "chunk_bytes", "original_bytes", "network_label", "mode", "run_id",
+    "configuration", "chunk_bytes", "file_bytes", "original_bytes", "network_label", "mode", "run_id",
 )
 
 
@@ -29,7 +29,7 @@ def discover_csvs():
 
 def read_timings(paths, metric):
     groups = defaultdict(dict)
-    required = {*SETUP, "schema_version", "verified", "iteration", metric}
+    required = {*SETUP, "schema_version", "verified", "iteration", "compressed_bytes", metric}
     for path in paths:
         with path.open(newline="", encoding="utf-8-sig") as source:
             reader = csv.DictReader(source)
@@ -46,7 +46,7 @@ def read_timings(paths, metric):
                 timing = float(row[metric] or "nan")
                 if not math.isfinite(timing) or timing <= 0:
                     raise ValueError(f"{path}:{reader.line_num}: invalid {metric}")
-                repeats[iteration] = timing
+                repeats[iteration] = timing, int(row["compressed_bytes"])
     if not groups:
         raise ValueError("No measurements found")
     return groups
@@ -67,9 +67,10 @@ def main():
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open("w", newline="", encoding="utf-8") as dest:
             writer = csv.writer(dest)
-            writer.writerow((*SETUP, "n", "metric", "mean_ns"))
+            writer.writerow((*SETUP, "n", "metric", "mean_ns", "mean_compressed_bytes"))
             for setup, repeats in sorted(groups.items()):
-                writer.writerow((*setup, len(repeats), args.metric, mean(repeats.values())))
+                timings, sizes = zip(*repeats.values())
+                writer.writerow((*setup, len(repeats), args.metric, mean(timings), mean(sizes)))
     except (OSError, ValueError) as error:
         parser.exit(2, f"{error}\n")
     print(f"Wrote {len(groups)} mean timings to {output}")
