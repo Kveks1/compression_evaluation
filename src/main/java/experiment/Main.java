@@ -5,7 +5,7 @@ import java.util.concurrent.*;
 
 public final class Main {
     private Main() {}
-    public static void main(String[] args) {
+    static void main(String[] args) {
         try { execute(args); }
         catch (Exception | LinkageError e) {
             System.err.println("Experiment failed: " + e.getMessage());
@@ -18,11 +18,10 @@ public final class Main {
         int timeout = options.integer("timeout-ms", 300000, 1, Integer.MAX_VALUE);
         if (options.command.equals("receive")) {
             String bind = options.get("bind", "127.0.0.1");
-            try (TcpReceiver receiver = new TcpReceiver(bind,
-                    options.integer("port", 9000, 1, 65535), timeout)) {
-                System.out.println("Listening on " + bind + ":" + receiver.port());
-                receiver.serve();
-            }
+      try (TcpReceiver receiver =
+          new TcpReceiver(bind, options.integer("port", 9000, 1, 65535), timeout)) {
+        receiver.serve();
+      }
         } else if (options.command.equals("run")) {
             new Benchmark(options).run(options.get("host", "127.0.0.1"), options.integer("port", 9000, 1, 65535));
         } else {

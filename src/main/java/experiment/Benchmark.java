@@ -104,7 +104,6 @@ final class Benchmark {
             metadata.setProperty("recorded.rows", Integer.toString(recorded));
             if (createdMetadata) saveMetadata(metadataPath, metadata, false);
         }
-        System.out.println("Saved " + recorded + " verified measurements to " + output);
     }
 
     private List<Path> inputFiles(Path input, boolean smoke) throws IOException {
